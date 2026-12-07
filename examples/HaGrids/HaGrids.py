@@ -1,10 +1,12 @@
-import zoidberg as zb
-import numpy as np
+import os
+
 import matplotlib.pyplot as plt
+import numpy as np
 import scipy
+import zoidberg as zb
 from zoidberg.field import MagneticField as MF
 from zoidberg.smooth import smooth
-import os
+
 script_path = os.path.dirname(os.path.abspath(__file__))
 
 #%% Magnetic field, reproduced from https://github.com/sergeiomakarov-dev/hagrids/blob/main/magnetic_feild_calculation.py
@@ -229,12 +231,12 @@ class Islanddivertor(MF):
         return r,theta,phi_angle
     
     def Rfunc(self,x,z,phi):
-        r,theta,phi_angle = self.calc_coordinates(x, z, phi)
+        _r,_theta,_phi_angle = self.calc_coordinates(x, z, phi)
         return x
     
     def Bxfunc(self,x,z,phi):
         r,theta,phi_angle = self.calc_coordinates(x, z, phi)
-        B_r,B_theta,B_phi = magnetic_field_components(r,theta,phi_angle,self.B0,self.R0,iota_a=self.iota_a,iota_b=self.iota_b,m=self.m,m1=self.m1,m2=self.m2,iota_res=self.iota_res,iota_res1=self.iota_res1,
+        B_r,B_theta,_B_phi = magnetic_field_components(r,theta,phi_angle,self.B0,self.R0,iota_a=self.iota_a,iota_b=self.iota_b,m=self.m,m1=self.m1,m2=self.m2,iota_res=self.iota_res,iota_res1=self.iota_res1,
                                iota_res2=self.iota_res2,A=self.A,A1=self.A1,A2=self.A2,flag_form=self.flag_form,k=self.k,flag_toroildal=self.flag_toroidal,
                                flag_type_A_fun=self.flag_type_A_fun)
         return B_r*np.cos(theta)- B_theta*np.sin(theta)
@@ -243,7 +245,7 @@ class Islanddivertor(MF):
     def Byfunc(self,x,z,phi):
         r,theta,phi_angle = self.calc_coordinates(x, z, phi)
 
-        B_r,B_theta,B_phi = magnetic_field_components(r,theta,phi_angle,self.B0,self.R0,iota_a=self.iota_a,iota_b=self.iota_b,m=self.m,m1=self.m1,m2=self.m2,iota_res=self.iota_res,iota_res1=self.iota_res1,
+        _B_r,_B_theta,B_phi = magnetic_field_components(r,theta,phi_angle,self.B0,self.R0,iota_a=self.iota_a,iota_b=self.iota_b,m=self.m,m1=self.m1,m2=self.m2,iota_res=self.iota_res,iota_res1=self.iota_res1,
                                iota_res2=self.iota_res2,A=self.A,A1=self.A1,A2=self.A2,flag_form=self.flag_form,k=self.k,flag_toroildal=self.flag_toroidal,
                                flag_type_A_fun=self.flag_type_A_fun)
         return B_phi
@@ -254,7 +256,7 @@ class Islanddivertor(MF):
     def Bzfunc(self,x,z,phi):
         r,theta,phi_angle = self.calc_coordinates(x, z, phi)
 
-        B_r,B_theta,B_phi = magnetic_field_components(r,theta,phi_angle,self.B0,self.R0,iota_a=self.iota_a,iota_b=self.iota_b,m=self.m,m1=self.m1,m2=self.m2,iota_res=self.iota_res,iota_res1=self.iota_res1,
+        B_r,B_theta,_B_phi = magnetic_field_components(r,theta,phi_angle,self.B0,self.R0,iota_a=self.iota_a,iota_b=self.iota_b,m=self.m,m1=self.m1,m2=self.m2,iota_res=self.iota_res,iota_res1=self.iota_res1,
                                iota_res2=self.iota_res2,A=self.A,A1=self.A1,A2=self.A2,flag_form=self.flag_form,k=self.k,flag_toroildal=self.flag_toroidal,
                                flag_type_A_fun=self.flag_type_A_fun)
         return B_r*np.sin(theta)+B_theta*np.cos(theta)
@@ -275,8 +277,8 @@ def calc_divertortheta(x,z,x0=0.0):
     return theta
 
 def nmm_parser(file):
-    with open(file, "r") as file:
-        content = file.readlines()
+    with open(file, "r") as readfile:
+        content = readfile.readlines()
     n_phi,n_linepoints,_,_,_ = np.array(content[0].split(), dtype=np.float64)
     n_phi = int(n_phi)
     n_linepoints = int(n_linepoints)
@@ -404,7 +406,7 @@ def get_inner_outer(lines1, lines2, io):
                 plt.show()
                 res = best
             newrz = res.exterior.coords
-        except:  # noqa
+        except:
             plt.plot(*l1.T, "x-", label="l1")
             plt.plot(*l2.T, "x-", label="l2")
             plt.legend()
@@ -427,7 +429,7 @@ def get_outer(lines1, lines2):
 def get_inner(lines1, lines2):
     return get_inner_outer(lines1, lines2, True)
 
-class Markarov_grid():
+class Markarov_grid:
     def __init__(self,Rmaj,B0,m,n,iota_res,r0,iota_b_input,A,flag_toroidal,
                  nx,ny,nz,flag_form = 0, A1=0.0,iota_res1=1.0, flag_type_A_fun = 0, symmetry = 5):
         
@@ -534,7 +536,7 @@ class Markarov_grid():
         if plotting==True:
             if scatter:
                 for k in range(nplot):
-                    fig,ax=plt.subplots(dpi=400)
+                    _,ax=plt.subplots(dpi=400)
                     for i in range(result_1.shape[2]):
                         ax.scatter(result_1[:,k,i,0],result_1[:,k,i,1],s=1,color="black",edgecolors="None",zorder=100)
                     ax.set_xlim(self.Rmaj-offset,self.Rmaj+offset)
@@ -546,7 +548,7 @@ class Markarov_grid():
                     plt.show()
             else:
                 for k in range(nplot):
-                    fig,ax=plt.subplots(dpi=400)
+                    _fig,ax=plt.subplots(dpi=400)
     
                     ax.plot(result_1[:,k,:,0],result_1[:,k,:,1],color="black")
                     ax.set_xlim(self.Rmaj-offset,self.Rmaj+offset)
@@ -564,7 +566,7 @@ class Markarov_grid():
             ax.scatter(self.poincaredata[:,k,i,0],self.poincaredata[:,k,i,1],**{**style, **kwargs})
     
     def create_inner_line(self, radius, n_trace = 1500, inner_pointnum = 0.5, plotting = False):
-        result, y_slices = zb.fieldtracer.trace_poincare(
+        result, _ = zb.fieldtracer.trace_poincare(
             self.magnetic_field,
             radius,
             0.0,
@@ -595,7 +597,7 @@ class Markarov_grid():
             inner_line = inner_line.equallySpaced(n=self.nz//4)
             inner_lines.append(inner_line)
             if plotting:
-                fig,ax = plt.subplots()
+                _,ax = plt.subplots()
                 ax.plot(inner_line.R, inner_line.Z)
                 ax.set_aspect("equal")
                 plt.show()
@@ -608,7 +610,7 @@ class Markarov_grid():
                           bounds_find=1,
                           closed_radius = 6.00,
                           plotting = False):
-        result, y_slices = zb.fieldtracer.trace_poincare(
+        result, _ = zb.fieldtracer.trace_poincare(
             self.magnetic_field,
             radius,
             0.0,
@@ -640,7 +642,7 @@ class Markarov_grid():
                 allphi = np.concatenate((phi1[:-1],phi2))   
                 allpoints = np.concatenate((points1[:-1],points2)) 
                 
-                thisphi = ((float(k) / self.ny) * (360.0 / self.symmetry)) % ((360.0 / 5.0))
+                thisphi = ((float(k) / self.ny) * (360.0 / self.symmetry)) % (360.0 / 5.0)
                 targethit = False
                 
                 
@@ -679,12 +681,11 @@ class Markarov_grid():
                     
                 outer_lines.append(outer_line)
                 if plotting:
-                    fig,ax = plt.subplots()
+                    _fig,ax = plt.subplots()
                     ax.plot(outer_line.R, outer_line.Z)
                     ax.set_aspect("equal")
                     plt.show()
                     
-            pass
         elif style=="closed":
             for k in range(self.ny):
                 
@@ -699,7 +700,7 @@ class Markarov_grid():
                 
                 r_island, z_island = shift_theta(closed_radius, 0.0, 0.0, R0 = self.Rmaj)
                 
-                result_island, y_slices = zb.fieldtracer.trace_poincare(
+                result_island, _y_slices = zb.fieldtracer.trace_poincare(
                     self.magnetic_field,
                     r_island,
                     z_island,
@@ -731,7 +732,7 @@ class Markarov_grid():
                 allphi = np.concatenate((phi1[:-1],phi2))   
                 allpoints = np.concatenate((points1[:-1],points2)) 
                 
-                thisphi = ((float(k) / self.ny) * (360.0 / self.symmetry)) % ((360.0 / 5.0))
+                thisphi = ((float(k) / self.ny) * (360.0 / self.symmetry)) % (360.0 / 5.0)
                 targethit = False
                 
                 
@@ -777,7 +778,7 @@ class Markarov_grid():
                     
                 outer_lines.append(outer_line)
                 if plotting:
-                    fig,ax = plt.subplots()
+                    _fig,ax = plt.subplots()
                     ax.plot(outer_line.R, outer_line.Z, zorder = 1000)
                     ax.plot(island_line.R, island_line.Z)
                     self.get_poincarepoints(ax, k)
@@ -823,7 +824,7 @@ class Markarov_grid():
             )
             pol_grids.append(pol_grid)
             if plotting:
-                fig, ax = plt.subplots()
+                _fig, ax = plt.subplots()
                 pol_grid.plot(axis = ax, show = False)
                 ax.set_aspect("equal")
                 plt.show()
