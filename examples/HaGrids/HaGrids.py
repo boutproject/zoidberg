@@ -471,17 +471,14 @@ class Islanddivertor(MF):
         self.flag_type_A_fun = flag_type_A_fun
 
     def calc_coordinates(self, x, z, phi):
-
         theta = np.arctan2(z, x - self.xcenter)
         r = np.sqrt((x - self.R0) ** 2 + z**2)
-        # r = np.sqrt((x - (self.R0 + self.R1 * np.cos(theta)))**2 + (z - self.R1 * np.sin(theta))**2)  # radial distance from tube center
         r = r - self.R1
         phi_angle = 2.0 * np.pi * phi / self.Lz
 
         return r, theta, phi_angle
 
     def Rfunc(self, x, z, phi):
-        _r, _theta, _phi_angle = self.calc_coordinates(x, z, phi)
         return x
 
     def Bxfunc(self, x, z, phi):
@@ -1341,4 +1338,4 @@ markarovgrid.create_outer_line(
 
 markarovgrid.create_poloidal_grids(plotting=True)
 
-# markarovgrid.write_grid()
+markarovgrid.write_grid()
