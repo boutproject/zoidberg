@@ -171,6 +171,85 @@ def test_order_does_not_matter(tmp_path):
     assert results[0] == results[1]
 
 
+def read(path):
+    with Dataset(path) as d:
+        return {name: np.asarray(var[...]) for name, var in d.variables.items()}
+
+
+def test_radial_neighbours(recast):
+    grid, _, xs, ys = recast
+    cell = {(x, y): u for u, (x, y) in enumerate(zip(xs, ys))}
+    for name, step in (("inner", -1), ("outer", 1)):
+        for u, (x, y) in enumerate(zip(xs, ys)):
+            # The cell at x -/+ 1 with the same y; none beyond the interior
+            expected = cell.get((x + step, y), -1)
+            assert grid[f"xmap_{name}_x"][u, 0] == expected, (name, x, y)
+            assert grid[f"xmap_{name}_y"][u, 0] == 0
+    assert np.sum(grid["xmap_inner_x"] < 0) == NY
+    assert np.sum(grid["xmap_outer_x"] < 0) == NY
+
+
+def test_two_rows(tmp_path):
+    variables = write_single_null(tmp_path / "structured.nc")
+    xs, ys = shiftedcell.recast(
+        tmp_path / "structured.nc", tmp_path / "rows.nc", mxg=MXG, seed=4, myg=2
+    )
+    grid = read(tmp_path / "rows.nc")
+    ncells = len(xs)
+    assert grid["nx"] == ncells // 2 and grid["ny"] == 2
+    # Cell number u is stored at (u // 2, u % 2)
+    stored = (np.arange(ncells) // 2, np.arange(ncells) % 2)
+    assert np.array_equal(grid["Ni0"][stored], variables["Ni0"][xs, ys])
+    assert np.array_equal(grid["Ti0"][stored], variables["Ti0"][xs, ys])
+
+    shiftedcell.recast(
+        tmp_path / "structured.nc", tmp_path / "one.nc", mxg=MXG, seed=4, myg=1
+    )
+    one = read(tmp_path / "one.nc")
+    for name in ("forward", "backward"):
+        nx_, ny_ = grid[f"pmap_{name}_x"][stored], grid[f"pmap_{name}_y"][stored]
+        at_target = nx_ == ncells // 2
+        # The same neighbours as with one row, numbered for two rows
+        nxt = np.where(at_target, ncells, 2 * nx_ + ny_).astype(int)
+        assert np.array_equal(nxt, one[f"pmap_{name}_x"][:, 0])
+        assert np.array_equal(ny_[at_target], np.zeros(np.sum(at_target)))
+        assert np.array_equal(
+            grid[f"pmap_{name}_dzeta"][stored], one[f"pmap_{name}_dzeta"][:, 0]
+        )
+        # The metric one and two steps along, the last cell before a target
+        first = np.where(at_target, np.arange(ncells), nxt)
+        after = nxt[first]
+        second = np.where(after == ncells, first, after)
+        for component in ("dy", "g_22", "Bxy"):
+            value = variables[component]
+            assert np.array_equal(
+                grid[f"{name}_{component}"][stored], value[xs[first], ys[first]]
+            )
+            assert np.array_equal(
+                grid[f"{name}_{component}_2"][stored], value[xs[second], ys[second]]
+            ), component
+        assert f"{name}_g_22_2" not in one
+    for name in ("inner", "outer"):
+        u = one[f"xmap_{name}_x"][:, 0].astype(int)
+        assert np.array_equal(
+            grid[f"xmap_{name}_x"][stored], np.where(u < 0, -1, u // 2)
+        )
+        assert np.array_equal(grid[f"xmap_{name}_y"][stored], np.where(u < 0, 0, u % 2))
+
+
+def test_myg(tmp_path):
+    write_single_null(tmp_path / "structured.nc")
+    for myg in (0, 1):
+        shiftedcell.recast(
+            tmp_path / "structured.nc", tmp_path / f"{myg}.nc", mxg=MXG, myg=myg
+        )
+    zero, one = read(tmp_path / "0.nc"), read(tmp_path / "1.nc")
+    assert zero.keys() == one.keys()
+    assert all(np.array_equal(zero[name], one[name]) for name in one)
+    with pytest.raises(ValueError, match="myg"):
+        shiftedcell.recast(tmp_path / "structured.nc", tmp_path / "3.nc", myg=3)
+
+
 def test_double_null_refused(tmp_path):
     write_single_null(tmp_path / "structured.nc", jyseps2_1=5, jyseps1_2=6)
     with pytest.raises(NotImplementedError, match="single null"):

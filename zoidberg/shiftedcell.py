@@ -4,7 +4,7 @@ A structured grid (for example from hypnotoad) stores its cells (x, y) in
 field-line order along y, and BOUT++ connects its regions (core, private
 flux region, scrape-off layer) by the topology indices ``ixseps1``,
 ``jyseps1_1``, ``jyseps2_1``, ``jyseps1_2`` and ``jyseps2_2``.
-:func:`recast` writes the same cells as a list along x (y of size 1), each
+:func:`recast` writes the same cells as a list along x (y of size 1 or 2), each
 with its neighbours along the magnetic field and the toroidal angle by which
 the field line advances to them, for ``[mesh:paralleltransform]``
 ``type = shiftedcell`` (see the BOUT++ manual, "Shifted metric on cells").
@@ -14,7 +14,7 @@ Grid variables written, for ``<dir>`` in ``forward`` and ``backward``:
 
 ``pmap_<dir>_x``, ``pmap_<dir>_y``
     Global x index of the neighbour in the new grid, which has no x guard
-    cells (run with ``MXG = 0``), and its y index (0). At a target
+    cells (run with ``MXG = 0``), and its y index. At a target
     ``pmap_<dir>_x = nx``: an outer boundary, which the default y boundary
     iterator visits.
 ``pmap_<dir>_dzeta``
@@ -24,7 +24,11 @@ Grid variables written, for ``<dir>`` in ``forward`` and ``backward``:
 ``<dir>_<component>``
     The metric at the neighbour (the cell's own at a target), for the
     components in :data:`SLICED` that the grid has. BOUT++ reads these
-    with 3D metrics.
+    with 3D metrics. With ``myg = 2`` also ``<dir>_<component>_2``, the
+    metric two steps along the field (at the last cell before a target).
+``xmap_inner_x``, ``xmap_inner_y``, ``xmap_outer_x``, ``xmap_outer_y``
+    Position of the neighbour at x - 1 and at x + 1 of the structured grid
+    (same y, as BOUT++ connects the regions in x), -1 where there is none.
 ``By``, ``By_cell_ylow``, ``By_cell_yhigh``, ``g_22_cell_ylow``, ``g_22_cell_yhigh``
     The y faces, which BOUT++ reads from the grid on FCI-like meshes. By at
     the cell (``By``, or else ``Bxy``) and at the faces gives the area of
@@ -42,6 +46,12 @@ unless the grid has it; ``ShiftAngle`` is zero (the twist is part of the
 angles). The x guard cells of the structured grid and its topology indices
 are left out. Only single null (and limiter or closed) grids without y
 boundary cells are supported.
+
+BOUT++ needs at least as many cells in y as y guard cells. For runs with
+two y guard cells (``MYG = 2``, two parallel slices in each direction)
+``recast(..., myg=2)`` stores the cells in two rows: cell number ``u`` of the
+list is at ``(x, y) = (u // 2, u % 2)``. Grids for ``MYG = 1`` also run with
+``MYG = 0`` (no parallel slices).
 """
 
 import numpy as np
@@ -85,7 +95,7 @@ def single_null_neighbours(topology, zshift, shift_angle, step):
     return neighbour, np.where(target, 0.0, dzeta)
 
 
-def recast(source, target, mxg=2, seed=None):
+def recast(source, target, mxg=2, seed=None, myg=1):
     """Write the grid ``source`` as a list of cells for shiftedcell to ``target``.
 
     Parameters
@@ -97,6 +107,10 @@ def recast(source, target, mxg=2, seed=None):
     seed : int, optional
         If given, store the cells in a random order from this seed (the
         result must not depend on the order)
+    myg : int
+        Number of y guard cells the grid will be run with (0, 1 or 2): with
+        2 the cells are stored in two rows and the metric two steps along
+        the field is written too
 
     Returns
     -------
@@ -153,7 +167,13 @@ def recast(source, target, mxg=2, seed=None):
     if seed is not None:
         order = np.random.default_rng(seed).permutation(len(xs))
         xs, ys = xs[order], ys[order]
+    if myg not in (0, 1, 2):
+        raise ValueError(f"myg must be 0, 1 or 2, not {myg}")
+    rows = max(myg, 1)
     ncells = len(xs)
+    if ncells % rows != 0:
+        raise ValueError(f"{ncells} cells cannot be stored in {rows} rows")
+    columns = ncells // rows
     position = np.full((nx, ny), -1)
     position[xs, ys] = np.arange(ncells)
 
@@ -172,14 +192,20 @@ def recast(source, target, mxg=2, seed=None):
         neighbour = along[xs, ys]
         at_target = neighbour < 0
         other = position[xs, np.maximum(neighbour, 0)]
-        values[f"pmap_{name}_x"] = np.where(at_target, ncells, other)
-        values[f"pmap_{name}_y"] = np.zeros(ncells)
+        # Cell number u of the list is stored at (u // rows, u % rows)
+        values[f"pmap_{name}_x"] = np.where(at_target, columns, other // rows)
+        values[f"pmap_{name}_y"] = np.where(at_target, 0, other % rows)
         values[f"pmap_{name}_dzeta"] = dzeta[xs, ys]
         # y of the neighbour, the cell's own at a target
         there = np.where(at_target, ys, neighbour)
+        # y two steps along the field, the last cell reached before a target
+        second = along[xs, there]
+        second = np.where(at_target | (second < 0), there, second)
         for component in SLICED:
             if component in cell_values:
                 values[f"{name}_{component}"] = cell_values[component][xs, there]
+                if myg == 2:
+                    values[f"{name}_{component}_2"] = cell_values[component][xs, second]
         if faces:
             # The y faces, such that BOUT++'s operators for FCI-like meshes
             # give what its field-aligned operators give. The area of a face
@@ -199,22 +225,31 @@ def recast(source, target, mxg=2, seed=None):
             root = mean * dy_ratio * g_22_mean / jacobian
             values[f"g_22_cell_{face}"] = root**2
 
+    # The neighbours across the flux surfaces (x guard cells are not stored)
+    for name, step in (("inner", -1), ("outer", 1)):
+        there = xs + step
+        inside = (there >= 0) & (there < nx)
+        other = np.where(inside, position[np.clip(there, 0, nx - 1), ys], -1)
+        values[f"xmap_{name}_x"] = np.where(other < 0, -1, other // rows)
+        values[f"xmap_{name}_y"] = np.where(other < 0, 0, other % rows)
+
     with Dataset(target, "w") as d:
-        d.createDimension("x", ncells)
-        d.createDimension("y", 1)
+        d.createDimension("x", columns)
+        d.createDimension("y", rows)
         for name, size in sizes.items():
             d.createDimension(name, size)
         attributes["parallel_transform"] = "shiftedcell"
         for name, value in attributes.items():
             d.setncattr(name, value)
-        for name, value in (("nx", ncells), ("ny", 1)):
+        for name, value in (("nx", columns), ("ny", rows)):
             d.createVariable(name, "i4")[...] = value
         for name, value in scalars.items():
             d.createVariable(name, np.asarray(value).dtype)[...] = value
-        d.createVariable("ShiftAngle", "f8", ("x",))[...] = np.zeros(ncells)
+        d.createVariable("ShiftAngle", "f8", ("x",))[...] = np.zeros(columns)
         for name, value in values.items():
-            # Cell number u of the list is at (x, y) = (u, 0). BOUT++ reads
-            # grid fields as doubles (also the neighbour indices)
+            # Cell number u of the list is at (x, y) = (u // rows, u % rows).
+            # BOUT++ reads grid fields as doubles (also the neighbour indices)
             dims = ("x", "y") + trailing[: np.ndim(value) - 1]
-            d.createVariable(name, "f8", dims)[...] = value[:, None]
+            shape = (columns, rows) + np.shape(value)[1:]
+            d.createVariable(name, "f8", dims)[...] = np.reshape(value, shape)
     return xs, ys
