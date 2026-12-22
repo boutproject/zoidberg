@@ -588,7 +588,7 @@ class MapWriter:
         prog = getHandle("_dagp_generation_progress", i.dtype.str, (), init=i)
 
         for ind, pol in enumerate(poloidal_grids):
-            if ind < prog[0]:
+            if ind < prog[...]:
                 continue
             dagp = doit([pol], isSlab=isSlab)
             for k, v in dagp.items():
@@ -596,7 +596,7 @@ class MapWriter:
                     handles[k] = getHandle(k, v.dtype.str)
 
                 handles[k][:, ind, :] = v
-            prog[0] = ind + 1
+            prog[...] = ind + 1
 
     def add_field(self, field):
         """Add the information from the field to the grid"""
